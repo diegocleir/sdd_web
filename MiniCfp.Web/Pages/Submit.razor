@@ -1,0 +1,150 @@
+@using System.Globalization
+@using Microsoft.AspNetCore.Components.Forms
+@page "/submit"
+@inject CfpApiClient Api
+
+<PageTitle>Enviar palestra - Mini-CFP</PageTitle>
+
+<main class="main">
+    <h1 class="page-title">Enviar palestra</h1>
+    <p class="page-subtitle">Preencha os dados abaixo. Sua palestra entra como pendente até a avaliação da organização.</p>
+
+    <div class="form form-alerts">
+        @if (successMessage is not null)
+        {
+            <div class="alert alert--success">@successMessage</div>
+        }
+        @if (generalError is not null)
+        {
+            <div class="alert alert--error">@generalError</div>
+        }
+    </div>
+
+    <EditForm EditContext="editContext" OnValidSubmit="HandleValidSubmitAsync" class="form" novalidate>
+        <DataAnnotationsValidator />
+
+        <div class="field @(HasError(() => model.Title) ? "field--invalid" : null)">
+            <label for="title">Título</label>
+            <InputText id="title" @bind-Value="model.Title" placeholder="Ex.: Minimal APIs no .NET 10 na prática" />
+            @if (HasError(() => model.Title))
+            {
+                <span class="field_error"><ValidationMessage For="() => model.Title" /></span>
+            }
+            else
+            {
+                <p class="field__help">Obrigatório. Até 160 caracteres.</p>
+            }
+        </div>
+
+        <div class="field @(HasError(() => model.SpeakerName) ? "field--invalid" : null)">
+            <label for="speakerName">Nome do palestrante</label>
+            <InputText id="speakerName" @bind-Value="model.SpeakerName" placeholder="Ex.: Ana Souza" />
+            @if (HasError(() => model.SpeakerName))
+            {
+                <span class="field_error"><ValidationMessage For="() => model.SpeakerName" /></span>
+            }
+            else
+            {
+                <p class="field__help">Obrigatório. Até 120 caracteres.</p>
+            }
+        </div>
+
+        <div class="field @(HasError(() => model.EventId) ? "field--invalid" : null)">
+            <label for="eventId">Evento</label>
+            <InputSelect id="eventId" @bind-Value="model.EventId">
+                <option value="0">Selecione um evento</option>
+                @foreach (var ev in events)
+                {
+                    <option value="@ev.Id">@ev.Name - @ev.EventDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)</option>
+                }
+            </InputSelect>
+            @if (HasError(() => model.EventId))
+            {
+                <span class="field_error"><ValidationMessage For="() => model.EventId" /></span>
+            }
+            else
+            {
+                <p class="field__help">Obrigatório.</p>
+            }
+        </div>
+
+        <button type="submit" class="btn" disabled="@submitting">Enviar palestra</button>
+    </EditForm>
+</main>
+
+@code {
+    private CreateTalkRequest model = new();
+    private EditContext editContext = default!;
+    private ValidationMessageStore messageStore = default!;
+    private IReadOnlyList<EventResponse> events = [];
+    private bool submitting;
+    private string? successMessage;
+    private string? generalError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        BindContext();
+
+        try
+        {
+            events = await Api.GetEventsAsync();
+        }
+        catch (ApiException ex)
+        {
+            generalError = ex.Message;
+        }
+    }
+
+    // Cria o contexto e o store de erros da API para o modelo atual (também usado para limpar o formulário).
+    private void BindContext()
+    {
+        editContext = new EditContext(model);
+        messageStore = new ValidationMessageStore(editContext);
+        // Erros vindos da API somem quando o campo é editado ou quando uma nova validação começa.
+        editContext.OnFieldChanged += (_, e) => messageStore.Clear(e.FieldIdentifier);
+        editContext.OnValidationRequested += (_, _) => messageStore.Clear();
+    }
+
+    private bool HasError(System.Linq.Expressions.Expression<Func<object?>> field) =>
+        editContext.GetValidationMessages(FieldIdentifier.Create(field)).Any();
+
+    private async Task HandleValidSubmitAsync()
+    {
+        if (submitting) return;
+
+        submitting = true;
+        successMessage = null;
+        generalError = null;
+        messageStore.Clear();
+
+        try
+        {
+            await Api.SubmitTalkAsync(model);
+            successMessage = "Palestra enviada com sucesso!";
+            model = new CreateTalkRequest();
+            BindContext();
+        }
+        catch (ApiValidationException ex)
+        {
+            AddApiErrors(ex, "title", nameof(CreateTalkRequest.Title));
+            AddApiErrors(ex, "speakerName", nameof(CreateTalkRequest.SpeakerName));
+            AddApiErrors(ex, "eventId", nameof(CreateTalkRequest.EventId));
+            editContext.NotifyValidationStateChanged();
+        }
+        catch (ApiException ex)
+        {
+            generalError = ex.Message;
+        }
+        finally
+        {
+            submitting = false;
+        }
+    }
+
+    private void AddApiErrors(ApiValidationException ex, string apiKey, string property)
+    {
+        var messages = ex.ErrorsFor(apiKey);
+        if (messages.Length > 0)
+            messageStore.Add(new FieldIdentifier(model, property), messages);
+    }
+}

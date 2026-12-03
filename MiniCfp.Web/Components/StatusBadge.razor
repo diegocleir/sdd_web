@@ -1,0 +1,16 @@
+@switch (Status)
+{
+    case TalkStatus.Approved:
+        <span class="badge badge--approved">Aprovada</span>
+        break;
+    case TalkStatus.Rejected:
+        <span class="badge badge--rejected">Rejeitada</span>
+        break;
+    default:
+        <span class="badge badge--pending">Pendente</span>
+        break;
+}
+
+@code {
+    [Parameter, EditorRequired] public TalkStatus Status { get; set; }
+}

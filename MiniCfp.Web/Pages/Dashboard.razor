@@ -1,0 +1,111 @@
+@page "/"
+@inject CfpApiClient Api
+
+<PageTitle>Dashboard - Mini-CFP</PageTitle>
+
+<main class="main">
+    <h1 class="page-title">Palestras enviadas</h1>
+    <p class="page-subtitle">Avalie as palestras pendentes e aprove ou rejeite cada submissão.</p>
+
+    @if (error is not null)
+    {
+        <div class="alert alert--error">@error</div>
+    }
+    else if (talks is null)
+    {
+        <p class="page-subtitle">Carregando palestras...</p>
+    }
+    else if (talks.Count == 0)
+    {
+        <div class="empty">
+            <p class="empty_text">Nenhuma palestra enviada ainda.</p>
+            <a class="btn" href="submit">Enviar palestra</a>
+        </div>
+    }
+    else
+    {
+        @if (actionError is not null)
+        {
+            <div class="alert alert--error">@actionError</div>
+        }
+
+        <div class="table-wrapper">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Título</th>
+                        <th>Palestrante</th>
+                        <th>Evento</th>
+                        <th>Status</th>
+                        <th>Ações</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var talk in talks)
+                    {
+                        <tr>
+                            <td>@talk.Title</td>
+                            <td>@talk.SpeakerName</td>
+                            <td>@talk.EventName</td>
+                            <td><StatusBadge Status="talk.Status" /></td>
+                            <td>
+                                @if (talk.Status == TalkStatus.Pending)
+                                {
+                                    var busy = processingIds.Contains(talk.Id);
+                                    <div class="table_actions">
+                                        <button type="button" class="button button--small button--primary"
+                                                disabled="@busy"
+                                                @onclick="() => Decide(talk.Id, TalkStatus.Approved)">Aprovar</button>
+                                        <button type="button" class="button button--small button--secondary"
+                                                disabled="@busy"
+                                                @onclick="() => Decide(talk.Id, TalkStatus.Rejected)">Rejeitar</button>
+                                    </div>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</main>
+
+@code {
+    private IReadOnlyList<TalkResponse>? talks;
+    private string? error;
+    private string? actionError;
+    private readonly HashSet<int> processingIds = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            talks = await Api.GetTalksAsync();
+        }
+        catch (ApiException ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private async Task Decide(int id, TalkStatus status)
+    {
+        if (!processingIds.Add(id))
+            return;
+
+        actionError = null;
+        try
+        {
+            await Api.UpdateStatusAsync(id, status);
+            talks = await Api.GetTalksAsync();
+        }
+        catch (ApiException ex)
+        {
+            actionError = ex.Message;
+        }
+        finally
+        {
+            processingIds.Remove(id);
+        }
+    }
+}
